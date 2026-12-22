@@ -2,7 +2,26 @@
 set -euo pipefail
 umask 077
 
-CODEX_REAL_BIN=${CODEX_REAL_BIN:-/usr/local/bin/codex-cli}
+resolve_codex_real_bin() {
+  if [[ -n "${CODEX_REAL_BIN:-}" ]]; then
+    printf '%s\n' "$CODEX_REAL_BIN"
+    return 0
+  fi
+  local self_real candidate candidate_real
+  self_real=$(readlink -f -- "${BASH_SOURCE[0]}" 2>/dev/null || printf '%s' "${BASH_SOURCE[0]}")
+  for candidate in "${HOME:-/home/agent}/.npm-global/bin/codex" /usr/local/bin/codex-cli; do
+    if [[ -x "$candidate" ]]; then
+      candidate_real=$(readlink -f -- "$candidate" 2>/dev/null || printf '%s' "$candidate")
+      if [[ "$candidate_real" != "$self_real" ]]; then
+        printf '%s\n' "$candidate"
+        return 0
+      fi
+    fi
+  done
+  printf '%s\n' /usr/local/bin/codex-cli
+}
+
+CODEX_REAL_BIN=$(resolve_codex_real_bin)
 CODEX_HOME=${CODEX_HOME:-${HOME:?}/.codex}
 CODEX_AUTH_DIR=${CODEX_AUTH_DIR:-${HOME:?}/.codex-auth}
 AUTH_LINK="$CODEX_HOME/auth.json"

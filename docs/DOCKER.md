@@ -37,9 +37,38 @@ agy
 opencode auth login
 ```
 
-The workspace is `~/workspace`. The image also includes Git, GitHub CLI, tmux, Neovim, Node.js, Python, and build tools. Session-installed packages and workspace files are disposable. Install temporary Debian packages from the host with `./scripts/install-packages.sh PACKAGE...`; add permanent image dependencies to the Dockerfile and rebuild. The agent account has no sudo access.
+The workspace is `~/workspace`. The image also includes Git, GitHub CLI, tmux, Neovim, Node.js, Python, and build tools. Session-installed packages and workspace files are disposable. The agent account has no sudo access.
 
 The image includes a configured Neovim, Zsh and Starship environment. In Neovim, `<C-n>` toggles the file tree, `<leader>ff` finds files, and `<leader>fw` searches text. The image also includes Telescope, Treesitter, Lualine, and Gitsigns. `agent-notify` sends end-of-turn notifications for the four agents over SSH using OSC 99 by default and rings the terminal bell. Set `AGENT_NOTIFY_OSC` to `777`, `9`, or `off` for other client terminals; client-side tmux may need `set -g allow-passthrough on`.
+
+### Updating tools without rebuilding
+
+Global npm packages are installed under `agent`'s writable `~/.npm-global` prefix (configured in `/home/agent/.npmrc`) and exposed on `PATH` for both interactive and non-interactive shells. This allows updating AI CLIs and other user-space npm tools inside the running container without root privileges, stopping the sandbox, or rebuilding the image.
+
+Inside the workspace container (as `agent`):
+
+```bash
+agent-update              # update codex, claude, opencode, and agy
+agent-update --check      # compare installed vs latest versions without changing anything
+agent-update claude codex # update selected targets (codex, claude, opencode, agy, npm)
+```
+
+Native updaters also work directly without permission errors:
+
+- **Claude Code**: `claude update` (and Claude's built-in auto-updater) or `npm install -g @anthropic-ai/claude-code@latest`
+- **Codex CLI**: `npm install -g @openai/codex@latest` — `~/.local/bin/codex` stays ahead of `~/.npm-global/bin` in `PATH` and points to `/usr/local/bin/codex`, so the Codex auth-persistence wrapper (`~/.codex-auth`) continues to wrap the updated binary automatically
+- **OpenCode**: `opencode upgrade` or `npm install -g opencode-ai@latest`
+- **Antigravity CLI**: `agy update` (stored in `~/.local/bin/agy`; `agent-update agy` also cleans up stale `agy.*.old` backups after verifying the new binary)
+- **Other global npm tools**: `npm install -g <package>` and `npm update -g`
+
+For Debian system packages inside a running container without recreating it, run from the Docker host:
+
+```bash
+./scripts/install-packages.sh PACKAGE...  # install temporary apt packages
+./scripts/update-packages.sh              # upgrade installed apt packages in place
+```
+
+In-container updates apply to the current disposable container filesystem (until `stop.sh --down` or `up.sh --rebuild`). Add permanent OS-level dependencies to `Dockerfile` and rebuild when desired.
 
 ### Agent credentials
 

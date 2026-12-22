@@ -57,7 +57,7 @@ Setup may prompt for Google authentication. The default runtime uses CPU; accele
 
 ## Work and persistence
 
-Inside either environment, start the agent you want and authenticate it interactively. Push changes to Git or back them up before removing a workspace. The four agents are independent; their login state is not shared. For Docker, `scripts/set-gh-token.sh`, `scripts/import-git-config.sh`, and `scripts/reset-git-config.sh` manage the optional GitHub token and Git identity; see the Docker guide before using them.
+Inside either environment, start the agent you want and authenticate it interactively. Push changes to Git or back them up before removing a workspace. The four agents are independent; their login state is not shared. For Docker, `scripts/set-gh-token.sh`, `scripts/import-git-config.sh`, and `scripts/reset-git-config.sh` manage the optional GitHub token and Git identity, while `agent-update` (inside the container) and `./scripts/update-packages.sh` (from the host) update AI CLIs and Debian packages in place without rebuilding; see [Updating tools without rebuilding](docs/DOCKER.md#updating-tools-without-rebuilding).
 
 | Docker command | Effect |
 | --- | --- |

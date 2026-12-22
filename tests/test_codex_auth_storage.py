@@ -115,6 +115,25 @@ class CodexWrapperLifecycleTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assert_unauthenticated()
 
+    def test_wrapper_auto_discovers_user_npm_global_codex_binary(self):
+        npm_bin = self.root / ".npm-global" / "bin"
+        npm_bin.mkdir(parents=True)
+        user_codex = npm_bin / "codex"
+        user_codex.write_text("#!/usr/bin/env bash\necho 'user-npm-codex 9.9.9'\n")
+        user_codex.chmod(0o700)
+        env = self.env.copy()
+        env.pop("CODEX_REAL_BIN", None)
+        result = subprocess.run(
+            ["bash", str(ROOT / "scripts/codex-wrapper.sh"), "--version"],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=15,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("user-npm-codex 9.9.9", result.stdout)
+
 
 class CodexDockerStorageTests(unittest.TestCase):
     @classmethod

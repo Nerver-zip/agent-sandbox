@@ -59,10 +59,14 @@ docker compose exec -T --user agent workspace bash -c \
   || fail 'Git identity not configured inside container.'
 pass 'Git user identity configured and accessible to agent'
 
-for bin in zsh nvim tmux starship fastfetch eza codex agy claude opencode gh docker; do
-  docker compose exec -T --user agent workspace bash -c "PATH=/home/agent/.local/bin:/usr/local/bin:/usr/bin:/bin command -v '$bin' >/dev/null" || fail "$bin is missing"
+for bin in zsh nvim tmux starship fastfetch eza codex agy claude opencode agent-update gh docker; do
+  docker compose exec -T --user agent workspace bash -c "PATH=/home/agent/.local/bin:/home/agent/.npm-global/bin:/usr/local/bin:/usr/bin:/bin command -v '$bin' >/dev/null" || fail "$bin is missing"
 done
-pass 'Zsh, Neovim, tmux, Starship, Fastfetch, Eza, Codex, AGY, Claude Code, OpenCode, GitHub CLI and Docker installed'
+pass 'Zsh, Neovim, tmux, Starship, Fastfetch, Eza, Codex, AGY, Claude Code, OpenCode, agent-update, GitHub CLI and Docker installed'
+docker compose exec -T --user agent workspace bash -c \
+  'test "$(npm config get prefix)" = /home/agent/.npm-global && test -w /home/agent/.npm-global && test "$(readlink -f "$(PATH=/home/agent/.local/bin:/home/agent/.npm-global/bin:/usr/local/bin:/usr/bin:/bin command -v codex)")" = /usr/local/bin/codex' \
+  || fail 'Writable user npm prefix or Codex wrapper precedence check failed.'
+pass 'Writable user npm prefix (~/.npm-global) and Codex auth wrapper precedence verified'
 docker compose exec -T --user agent workspace bash -c 'test -f ~/.tmux.conf && grep -q "mouse on" ~/.tmux.conf && grep -q "focus-events on" ~/.tmux.conf' || fail 'tmux.conf missing or invalid'
 pass 'Tmux configuration present and valid'
 docker compose exec -T --user agent workspace bash -c 'test -f ~/.config/nvim/init.lua' || fail 'nvim configuration missing'

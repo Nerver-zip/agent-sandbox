@@ -16,6 +16,7 @@ scripts/*
 !scripts/gh-wrapper.sh
 !scripts/firewall.sh
 !scripts/agent-notify.sh
+!scripts/agent-update.sh
 
 .token-monitor/
 .token-monitor.json

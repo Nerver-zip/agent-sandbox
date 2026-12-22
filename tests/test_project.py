@@ -65,7 +65,9 @@ class ProjectContractTests(unittest.TestCase):
             "docker-cli docker-compose docker-buildx socat", "DOCKER_HOST=tcp://dind:2375",
             "scripts/codex-wrapper.sh",
             "zsh-autosuggestions", "zsh-syntax-highlighting", "openssh-server",
-            "npm install --global", "@openai/codex", "@anthropic-ai/claude-code", "opencode-ai@${OPENCODE_VERSION}", "config/opencode", "antigravity.google/cli/install.sh",
+            "npm install --global", "--prefix /home/agent/.npm-global", "/home/agent/.npmrc",
+            "@openai/codex", "@anthropic-ai/claude-code", "opencode-ai@${OPENCODE_VERSION}", "config/opencode", "antigravity.google/cli/install.sh",
+            "scripts/agent-update.sh", "/home/agent/.local/bin/codex",
             "config/tmux.conf",
             "config/nvim",
             "config/claude",
@@ -166,6 +168,7 @@ class ProjectContractTests(unittest.TestCase):
         self.assertIn('!scripts/codex-wrapper.sh', di)
         self.assertIn('!scripts/gh-wrapper.sh', di)
         self.assertIn('!scripts/agent-notify.sh', di)
+        self.assertIn('!scripts/agent-update.sh', di)
 
     def test_entrypoint_docker_sock_proxy(self):
         entrypoint = (ROOT / "scripts/container-entrypoint.sh").read_text()
@@ -210,6 +213,23 @@ class ProjectContractTests(unittest.TestCase):
             "docker compose up --build -d --force-recreate --remove-orphans",
         ):
             self.assertIn(v, up)
+
+    def test_in_place_update_helpers(self):
+        agent_update = (ROOT / "scripts/agent-update.sh").read_text()
+        for v in ("@openai/codex@latest", "@anthropic-ai/claude-code@latest", "opencode-ai@latest", "agy update", "--check"):
+            self.assertIn(v, agent_update)
+        help_res = subprocess.run(
+            ["bash", str(ROOT / "scripts/agent-update.sh"), "--help"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(help_res.returncode, 0, help_res.stderr)
+        self.assertIn("Usage: agent-update", help_res.stdout)
+        update_pkgs = (ROOT / "scripts/update-packages.sh").read_text()
+        self.assertIn("apt-get upgrade -y", update_pkgs)
+        self.assertIn("agent-update", (ROOT / "scripts/verify.sh").read_text())
+        self.assertIn("/home/agent/.npm-global", (ROOT / "scripts/verify.sh").read_text())
 
 if __name__ == "__main__":
     unittest.main()

@@ -23,7 +23,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential pkg-config make cmake \
       dnsutils netcat-openbsd tini \
     && rm -rf /var/lib/apt/lists/* \
-    && echo 'export LANG=C.UTF-8\nexport LC_ALL=C.UTF-8\nexport DOCKER_HOST=tcp://dind:2375' >> /etc/zsh/zshenv \
+    && printf 'export LANG=C.UTF-8\nexport LC_ALL=C.UTF-8\nexport DOCKER_HOST=tcp://dind:2375\nif [ "$(id -u)" -ne 0 ]; then\n  export PATH="$HOME/.local/bin:$HOME/.local/bin/scripts:$HOME/.npm-global/bin:$PATH"\nfi\n' >> /etc/zsh/zshenv \
+    && printf 'if [ "$(id -u)" -ne 0 ]; then\n  case ":$PATH:" in\n    *":$HOME/.npm-global/bin:"*) ;;\n    *) export PATH="$HOME/.local/bin:$HOME/.local/bin/scripts:$HOME/.npm-global/bin:$PATH" ;;\n  esac\nfi\n' > /etc/profile.d/agent-path.sh \
+    && chmod 0644 /etc/profile.d/agent-path.sh \
     && ln -s /usr/bin/fdfind /usr/local/bin/fd \
     && groupadd -r docker \
     && useradd --create-home --uid 10001 --shell /usr/bin/zsh -G docker agent \
@@ -35,17 +37,21 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && ln -sf /home/agent/.config/git/config /home/agent/.gitconfig \
     && chown -R agent:agent /home/agent
 
-# Build-time CLIs are installed into immutable image layers, not into the disposable workspace.
-# CODEX_VERSION and CLAUDE_VERSION can be pinned using --build-arg or via compose.yaml build.args.
-RUN npm install --global "@openai/codex@${CODEX_VERSION}" "@anthropic-ai/claude-code@${CLAUDE_VERSION}" "opencode-ai@${OPENCODE_VERSION}" \
-    && command -v codex && codex --version \
-    && command -v claude && claude --version \
-    && command -v opencode && opencode --version \
-    && CODEX_BIN="$(command -v codex)" \
-    && CODEX_REAL_BIN="${CODEX_BIN}-cli" \
-    && mv "$CODEX_BIN" "$CODEX_REAL_BIN" \
-    && if [ "$CODEX_REAL_BIN" != /usr/local/bin/codex-cli ]; then ln -s "$CODEX_REAL_BIN" /usr/local/bin/codex-cli; fi \
-    && chown -R agent:agent /home/agent/.codex /home/agent/.claude
+# Build-time CLIs are installed into agent's writable npm prefix (~/.npm-global) so the
+# unprivileged agent user can update them in place without root privileges or rebuilds.
+# CODEX_VERSION, CLAUDE_VERSION, and OPENCODE_VERSION can be pinned using --build-arg or compose.yaml.
+RUN install -d -m 0755 -o agent -g agent /home/agent/.npm-global /home/agent/.npm-global/bin /home/agent/.npm-global/lib \
+    && printf 'prefix=/home/agent/.npm-global\n' > /home/agent/.npmrc \
+    && chown agent:agent /home/agent/.npmrc \
+    && chmod 0644 /home/agent/.npmrc \
+    && npm install --global --prefix /home/agent/.npm-global "@openai/codex@${CODEX_VERSION}" "@anthropic-ai/claude-code@${CLAUDE_VERSION}" "opencode-ai@${OPENCODE_VERSION}" \
+    && chown -R agent:agent /home/agent/.npm-global /home/agent/.codex /home/agent/.claude \
+    && ln -sfn /home/agent/.npm-global/bin/codex /usr/local/bin/codex-cli \
+    && ln -sfn /home/agent/.npm-global/bin/claude /usr/local/bin/claude \
+    && ln -sfn /home/agent/.npm-global/bin/opencode /usr/local/bin/opencode \
+    && /usr/local/bin/codex-cli --version \
+    && /usr/local/bin/claude --version \
+    && /usr/local/bin/opencode --version
 
 # Remote Oh My Zsh source (track updates explicitly by rebuilding).
 RUN git clone --depth 1 https://github.com/ohmyzsh/ohmyzsh.git /opt/oh-my-zsh \
@@ -77,7 +83,11 @@ COPY --chmod=0755 scripts/codex-wrapper.sh /usr/local/bin/codex
 # gh wrapper loads the fine-grained token only for gh processes, not the entire shell.
 COPY --chmod=0755 scripts/gh-wrapper.sh /usr/local/bin/gh
 COPY --chmod=0755 scripts/agent-notify.sh /usr/local/bin/agent-notify
-RUN mkdir -p /home/agent/.local/bin && ln -sf /usr/local/bin/agent-notify /home/agent/.local/bin/agent-notify
+COPY --chmod=0755 scripts/agent-update.sh /usr/local/bin/agent-update
+RUN install -d -m 0755 -o agent -g agent /home/agent/.local/bin \
+    && ln -sfn /usr/local/bin/agent-notify /home/agent/.local/bin/agent-notify \
+    && ln -sfn /usr/local/bin/codex /home/agent/.local/bin/codex \
+    && chown -h agent:agent /home/agent/.local/bin/agent-notify /home/agent/.local/bin/codex
 # All HTTPS Git operations on github.com use the same scoped gh token when present.
 RUN git config --system credential.https://github.com.helper '!/usr/local/bin/gh auth git-credential'
 

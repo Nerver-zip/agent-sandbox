@@ -56,17 +56,17 @@ class ProjectContractTests(unittest.TestCase):
         self.assertNotIn("/var/run/docker.sock", str(dind))
         self.assertNotIn("ports", dind)
         self.assertEqual(dind.get("restart"), "no")
-        self.assertIn("docker:27-dind", dind.get("image", ""))
+        self.assertIn("docker:dind", dind.get("image", ""))
 
     def test_image_contains_expected_tools(self):
         d = (ROOT / "Dockerfile").read_text()
         for v in (
-            "debian:trixie-slim", "gh gnupg", "starship", "fastfetch", "eza",
-            "docker-cli docker-compose docker-buildx socat", "DOCKER_HOST=tcp://dind:2375",
+            "debian:trixie-slim", "git gnupg", "cli/cli/releases/latest", "sha256sum -c gh.sha256", "--attach", "starship", "fastfetch", "eza",
+            "docker:cli", "node:current-trixie-slim", "docker compose version", "docker buildx version", "socat", "DOCKER_HOST=tcp://dind:2375",
             "scripts/codex-wrapper.sh",
             "zsh-autosuggestions", "zsh-syntax-highlighting", "openssh-server",
-            "npm install --global", "--prefix /home/agent/.npm-global", "/home/agent/.npmrc",
-            "@openai/codex", "@anthropic-ai/claude-code", "opencode-ai@${OPENCODE_VERSION}", "config/opencode", "antigravity.google/cli/install.sh",
+            "npm install --global", "--allow-scripts=@opencode/cli,@anthropic-ai/claude-code", "--prefix /home/agent/.npm-global", "/home/agent/.npmrc",
+            "@openai/codex", "@anthropic-ai/claude-code", "@opencode/cli@${OPENCODE_VERSION}", "config/opencode", "antigravity.google/cli/install.sh",
             "scripts/agent-update.sh", "/home/agent/.local/bin/codex",
             "config/tmux.conf",
             "config/nvim",
@@ -197,8 +197,8 @@ class ProjectContractTests(unittest.TestCase):
         self.assertEqual(self.s["build"]["args"]["OPENCODE_VERSION"], "${OPENCODE_VERSION:-latest}")
         cfg = json.loads((ROOT / "config/opencode/opencode.json").read_text())
         self.assertFalse(cfg["autoupdate"])
-        plugin = (ROOT / "config/opencode/plugins/agent-notify.js").read_text()
-        for v in ("session.idle", "session.status", "agent-notify", '"opencode"'):
+        plugin = (ROOT / "config/opencode-v2/plugins/agent-notify.js").read_text()
+        for v in ("session.idle", "Plugin.define", "agent-notify", '"opencode"'):
             self.assertIn(v, plugin)
         self.assertIn("opencode)", (ROOT / "scripts/agent-notify.sh").read_text())
         self.assertIn("opencode", (ROOT / "scripts/verify.sh").read_text())
@@ -210,13 +210,15 @@ class ProjectContractTests(unittest.TestCase):
             "firewall.sh install",
             "docker compose ps -a -q workspace",
             "docker compose start",
-            "docker compose up --build -d --force-recreate --remove-orphans",
+            "docker compose pull dind",
+            "docker compose build --pull --no-cache workspace",
+            "docker compose up --no-build -d --force-recreate --remove-orphans",
         ):
             self.assertIn(v, up)
 
     def test_in_place_update_helpers(self):
         agent_update = (ROOT / "scripts/agent-update.sh").read_text()
-        for v in ("@openai/codex@latest", "@anthropic-ai/claude-code@latest", "opencode-ai@latest", "agy update", "--check"):
+        for v in ("@openai/codex@latest", "@anthropic-ai/claude-code@latest", "@opencode/cli@latest", "agy update", "--check"):
             self.assertIn(v, agent_update)
         help_res = subprocess.run(
             ["bash", str(ROOT / "scripts/agent-update.sh"), "--help"],

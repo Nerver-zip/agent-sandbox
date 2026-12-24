@@ -133,7 +133,7 @@ load_config() {
   : "${COLAB_CLAUDE_VERSION:=latest}"
   : "${COLAB_OPENCODE_VERSION:=latest}"
   : "${COLAB_AGY_INSTALL:=1}"
-  : "${COLAB_GITLEAKS_VERSION:=8.30.1}"
+  : "${COLAB_GITLEAKS_VERSION:=latest}"
   : "${COLAB_SSH_WAIT_ATTEMPTS:=30}"
   : "${COLAB_SSH_WAIT_SECONDS:=2}"
   : "${COLAB_CLI:=}"

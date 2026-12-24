@@ -2,7 +2,7 @@
 
 Agent Sandbox gives coding agents a disposable development environment, separated from your everyday host workspace. Use it to work on repositories, run development tools, and discard temporary files after a task. Choose a Docker workspace on your own Linux host or a Google Colab runtime accessed over SSH.
 
-The environment includes [Codex CLI](https://github.com/openai/codex) (`codex`), [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (`claude`), [Antigravity CLI](https://antigravity.google/docs/cli/install/) (`agy`), and [OpenCode](https://opencode.ai/) (`opencode`), plus Git, GitHub CLI, Neovim, tmux, Python, Node.js, and C/C++ tools. Colab installs Antigravity on a best-effort basis.
+The environment includes [Codex CLI](https://github.com/openai/codex) (`codex`), [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (`claude`), [Antigravity CLI](https://antigravity.google/docs/cli/install/) (`agy`), and [OpenCode 2](https://opencode.ai/) (`opencode`), plus Git, GitHub CLI, Neovim, tmux, Python, Node.js, and C/C++ tools. Colab installs Antigravity on a best-effort basis.
 
 ## Choose a backend
 

@@ -122,7 +122,7 @@ fi
 : "${COLAB_CLAUDE_VERSION:=}"
 : "${COLAB_OPENCODE_VERSION:=}"
 : "${COLAB_AGY_INSTALL:=1}"
-: "${COLAB_GITLEAKS_VERSION:=8.30.1}"
+: "${COLAB_GITLEAKS_VERSION:=latest}"
 : "${COLAB_SSH_WAIT_ATTEMPTS:=30}"
 : "${COLAB_SSH_WAIT_SECONDS:=2}"
 : "${COLAB_CACHE:=0}"
@@ -131,15 +131,6 @@ fi
 : "${COLAB_CACHE_COMPONENTS:=nvim-plugins}"
 validate_session_name "$COLAB_SESSION"
 
-if [[ -z $COLAB_CODEX_VERSION && -f $COLAB_REPO_ROOT/.env ]]; then
-  COLAB_CODEX_VERSION=$(sed -n 's/^CODEX_VERSION=//p' "$COLAB_REPO_ROOT/.env" | tail -n 1)
-fi
-if [[ -z $COLAB_CLAUDE_VERSION && -f $COLAB_REPO_ROOT/.env ]]; then
-  COLAB_CLAUDE_VERSION=$(sed -n 's/^CLAUDE_VERSION=//p' "$COLAB_REPO_ROOT/.env" | tail -n 1)
-fi
-if [[ -z $COLAB_OPENCODE_VERSION && -f $COLAB_REPO_ROOT/.env ]]; then
-  COLAB_OPENCODE_VERSION=$(sed -n 's/^OPENCODE_VERSION=//p' "$COLAB_REPO_ROOT/.env" | tail -n 1)
-fi
 : "${COLAB_CODEX_VERSION:=latest}"
 : "${COLAB_CLAUDE_VERSION:=latest}"
 : "${COLAB_OPENCODE_VERSION:=latest}"

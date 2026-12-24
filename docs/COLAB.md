@@ -196,7 +196,8 @@ disposable runtime's `gh` configuration and disappears with the runtime. Use
 
 ### Secret scanning
 
-The bootstrap installs a pinned `gitleaks` release with checksum verification.
+The bootstrap installs the latest `gitleaks` release with checksum verification.
+Set `COLAB_GITLEAKS_VERSION` when you need a specific release.
 Scan committed history or the working tree before pushing:
 
 ```bash
@@ -304,9 +305,9 @@ The cache never contains:
 3. A later fresh runtime (no bootstrap marker) detects the cache profile, checks
    the manifest and checksum locally, restores only compatible artifacts, and
    marks them on the runtime.
-4. The normal bootstrap still runs. It skips any component that is already
-   current, installs everything missing, applies the shared configuration, and
-   validates the result. Cache restoration never replaces this validation.
+4. The normal bootstrap still runs. It refreshes latest-tracking tools, updates
+   apt-managed packages, applies the shared configuration, and validates the
+   result. Cache restoration never replaces this validation.
 5. If a restored component is corrupt, incompatible, or causes the bootstrap to
    fail, the artifact is discarded and the next run installs normally.
 
@@ -421,13 +422,13 @@ archives and from agent credentials.
 | Codex CLI | Yes | Yes, installed by bootstrap |
 | Claude Code | Yes | Yes, installed by bootstrap |
 | Antigravity CLI (`agy`) | Yes | Yes, official installer (best effort) |
-| OpenCode | Yes | Yes, installed by bootstrap |
+| OpenCode | Yes | Yes, OpenCode 2 from `@opencode/cli` |
 | Git + GitHub CLI | Yes | Yes, interactive `gh` login or PAT |
 | Secret scanning (`gitleaks`) | GitHub Actions history scan; not installed in the workspace image | Installed in the runtime with checksum verification; GitHub Actions also scans repository history |
 | Neovim + shared config | Yes | Yes, current Neovim from upstream |
 | Zsh + Oh My Zsh + Starship | Yes | Yes |
 | tmux | Yes | Yes |
-| Python, Node.js, C/C++, CMake | Yes | Yes, Node.js 22 LTS from nodejs.org |
+| Python, Node.js, C/C++, CMake | Yes | Yes, latest stable Node.js release from nodejs.org |
 | `/home/agent/workspace` | Yes | Yes, compatibility path |
 | Agent credentials across recreation | Codex and Claude persist; Antigravity and OpenCode do not | No agent credentials persist |
 | Token Monitor | Optional host integration for four providers | No lifecycle integration |
@@ -554,9 +555,9 @@ can be overridden by exporting them before a command:
 | `COLAB_WORKSPACE` | `/home/agent/workspace` | Remote workspace path |
 | `COLAB_CODEX_VERSION` | `latest` | npm version for Codex |
 | `COLAB_CLAUDE_VERSION` | `latest` | npm version for Claude Code |
-| `COLAB_OPENCODE_VERSION` | `latest` | npm version for OpenCode |
+| `COLAB_OPENCODE_VERSION` | `latest` | npm version for OpenCode 2 (`@opencode/cli`) |
 | `COLAB_AGY_INSTALL` | `1` | Install Antigravity CLI |
-| `COLAB_GITLEAKS_VERSION` | `8.30.1` | Pinned gitleaks release |
+| `COLAB_GITLEAKS_VERSION` | `latest` | Gitleaks release; checksum verified |
 | `COLAB_SSH_WAIT_ATTEMPTS` | `30` | SSH readiness attempts |
 | `COLAB_SSH_WAIT_SECONDS` | `2` | Delay between attempts |
 | `COLAB_CACHE` | `0` | Enable local environment cache restore/capture |
@@ -564,9 +565,23 @@ can be overridden by exporting them before a command:
 | `COLAB_CACHE_KEEP` | `2` | Newest artifacts kept per component/profile |
 | `COLAB_CACHE_MAX_MB` | `1024` | Total local cache size budget in MiB |
 
-`setup.sh` copies `CODEX_VERSION`, `CLAUDE_VERSION`, and `OPENCODE_VERSION` from
-the Docker `.env` when those values are present, so the two backends can pin the
-same releases without a second configuration ecosystem.
+Colab defaults to the latest Codex, Claude Code, OpenCode 2, Node.js, Neovim,
+Starship, eza, Fastfetch, GitHub CLI, Antigravity CLI, and Gitleaks releases
+whenever its bootstrap runs. A manual `COLAB_*_VERSION` value can still pin one
+of the npm tools or Gitleaks. Docker `.env` pins are independent and are not
+copied into Colab. Apt-managed tools update to the newest versions available in
+the runtime's configured distribution repositories.
+
+The shared Neovim configuration keeps its plugin commits in
+`config/nvim/lazy-lock.json` (and Gitsigns has an explicit version constraint),
+so those plugins remain on the configured revisions.
+
+Colab uses OpenCode 2 from `@opencode/cli` and a V2 notification plugin. The
+Docker image uses the same package and notification plugin.
+
+`up.sh` reuses a runtime with a current bootstrap marker. Run
+`./scripts/colab/up.sh --rebuild` to refresh the installed tool versions in an
+existing runtime.
 
 ## Troubleshooting
 

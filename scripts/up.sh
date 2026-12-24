@@ -88,10 +88,12 @@ docker compose config --quiet
 EXISTING_WS=$(docker compose ps -a -q workspace 2>/dev/null || true)
 EXISTING_DIND=$(docker compose ps -a -q dind 2>/dev/null || true)
 if [[ $REBUILD -eq 1 || -z "$EXISTING_WS" || -z "$EXISTING_DIND" ]]; then
+  docker compose pull dind
+  docker compose build --pull --no-cache workspace
   if [[ -n "$EXISTING_WS" ]]; then
     ./scripts/token-monitor.sh final || fail 'Token Monitor final capture failed. Resume the workspace and retry, or run scripts/stop.sh --down --force to discard unsaved usage.'
   fi
-  docker compose up --build -d --force-recreate --remove-orphans
+  docker compose up --no-build -d --force-recreate --remove-orphans
 else
   RUNNING_WS=$(docker compose ps -q workspace 2>/dev/null || true)
   RUNNING_DIND=$(docker compose ps -q dind 2>/dev/null || true)

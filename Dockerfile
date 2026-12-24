@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1
-# Debian 13 packages include eza, fastfetch, starship and a modern Node.js.
+FROM docker:cli AS docker-cli
+FROM node:current-trixie-slim AS node
 FROM debian:trixie-slim
 
 ARG CODEX_VERSION=latest
@@ -12,14 +13,13 @@ ENV DEBIAN_FRONTEND=noninteractive \
     STARSHIP_CONFIG=/home/agent/.config/starship/starship.toml \
     DOCKER_HOST=tcp://dind:2375
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends \
       bash zsh zsh-autosuggestions zsh-syntax-highlighting \
-      openssh-server openssh-client ca-certificates curl wget git gh gnupg kitty-terminfo \
-      docker-cli docker-compose docker-buildx socat \
+      openssh-server openssh-client ca-certificates curl wget git gnupg kitty-terminfo \
+      socat \
       neovim tmux eza fastfetch starship jq ripgrep fd-find fzf less htop tree file procps \
       unzip zip tar xz-utils gzip bash-completion \
       python3 python3-venv python3-pip pipx \
-      nodejs npm \
       build-essential pkg-config make cmake \
       dnsutils netcat-openbsd tini \
     && rm -rf /var/lib/apt/lists/* \
@@ -37,6 +37,54 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && ln -sf /home/agent/.config/git/config /home/agent/.gitconfig \
     && chown -R agent:agent /home/agent
 
+COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
+COPY --from=docker-cli /usr/local/libexec/docker/cli-plugins/ /usr/local/libexec/docker/cli-plugins/
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /usr/local/lib/node_modules/npm/ /usr/local/lib/node_modules/npm/
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
+    && node --version && npm --version \
+    && docker --version && docker compose version && docker buildx version
+
+# Prefer upstream releases for interactive tools, retaining Debian tools on other architectures.
+RUN set -eu; \
+    case "$(dpkg --print-architecture)" in \
+      amd64) arch=x86_64; nvim_arch=x86_64 ;; \
+      arm64) arch=aarch64; nvim_arch=arm64 ;; \
+      *) exit 0 ;; \
+    esac; \
+    cd /tmp; \
+    fetch() { curl -fsSL --retry 3 "https://github.com/$1/releases/latest/download/$2" -o "$2"; }; \
+    fetch neovim/neovim "nvim-linux-$nvim_arch.tar.gz"; \
+    tar -xzf "nvim-linux-$nvim_arch.tar.gz" -C /opt; \
+    ln -s "/opt/nvim-linux-$nvim_arch/bin/nvim" /usr/local/bin/nvim; \
+    fetch starship/starship "starship-$arch-unknown-linux-musl.tar.gz"; \
+    tar -xzf "starship-$arch-unknown-linux-musl.tar.gz" -C /usr/local/bin starship; \
+    if [ "$arch" = x86_64 ]; then \
+      fetch eza-community/eza "eza_$arch-unknown-linux-musl.zip"; \
+      unzip -q "eza_$arch-unknown-linux-musl.zip" -d /usr/local/bin; \
+    fi; \
+    fetch fastfetch-cli/fastfetch "fastfetch-linux-$(dpkg --print-architecture).deb"; \
+    dpkg -i fastfetch-linux-*.deb; \
+    rm -f nvim-linux-*.tar.gz starship-*.tar.gz eza_*.zip fastfetch-linux-*.deb; \
+    nvim --version && starship --version && eza --version && fastfetch --version
+
+# Resolve the stable GitHub CLI release for the target architecture.
+RUN set -eu; \
+    tag="$(curl -fsSL --retry 3 https://api.github.com/repos/cli/cli/releases/latest | jq -er '.tag_name')"; \
+    version="${tag#v}"; \
+    package="gh_${version}_linux_$(dpkg --print-architecture).deb"; \
+    base="https://github.com/cli/cli/releases/download/$tag"; \
+    cd /tmp; \
+    curl -fsSL --retry 3 "$base/$package" -o "$package"; \
+    curl -fsSL --retry 3 "$base/gh_${version}_checksums.txt" -o checksums.txt; \
+    awk -v file="$package" '$2 == file' checksums.txt > gh.sha256; \
+    sha256sum -c gh.sha256; \
+    dpkg -i "$package"; \
+    rm "$package" checksums.txt gh.sha256; \
+    gh --version; \
+    gh pr comment --help | grep -F -- '--attach'
+
 # Build-time CLIs are installed into agent's writable npm prefix (~/.npm-global) so the
 # unprivileged agent user can update them in place without root privileges or rebuilds.
 # CODEX_VERSION, CLAUDE_VERSION, and OPENCODE_VERSION can be pinned using --build-arg or compose.yaml.
@@ -44,7 +92,7 @@ RUN install -d -m 0755 -o agent -g agent /home/agent/.npm-global /home/agent/.np
     && printf 'prefix=/home/agent/.npm-global\n' > /home/agent/.npmrc \
     && chown agent:agent /home/agent/.npmrc \
     && chmod 0644 /home/agent/.npmrc \
-    && npm install --global --prefix /home/agent/.npm-global "@openai/codex@${CODEX_VERSION}" "@anthropic-ai/claude-code@${CLAUDE_VERSION}" "opencode-ai@${OPENCODE_VERSION}" \
+    && npm install --global --allow-scripts=@opencode/cli,@anthropic-ai/claude-code --prefix /home/agent/.npm-global "@openai/codex@${CODEX_VERSION}" "@anthropic-ai/claude-code@${CLAUDE_VERSION}" "@opencode/cli@${OPENCODE_VERSION}" \
     && chown -R agent:agent /home/agent/.npm-global /home/agent/.codex /home/agent/.claude \
     && ln -sfn /home/agent/.npm-global/bin/codex /usr/local/bin/codex-cli \
     && ln -sfn /home/agent/.npm-global/bin/claude /usr/local/bin/claude \
@@ -52,6 +100,9 @@ RUN install -d -m 0755 -o agent -g agent /home/agent/.npm-global /home/agent/.np
     && /usr/local/bin/codex-cli --version \
     && /usr/local/bin/claude --version \
     && /usr/local/bin/opencode --version
+
+# Node can ship an older npm major than the registry's current stable release.
+RUN npm install --global --no-audit --no-fund npm@latest && npm --version
 
 # Remote Oh My Zsh source (track updates explicitly by rebuilding).
 RUN git clone --depth 1 https://github.com/ohmyzsh/ohmyzsh.git /opt/oh-my-zsh \
@@ -74,6 +125,7 @@ COPY --chown=agent:agent config/claude /home/agent/.claude
 RUN chmod 0755 /home/agent/.claude/statusline.sh 2>/dev/null || true
 COPY --chown=agent:agent config/gemini /home/agent/.gemini
 COPY --chown=agent:agent config/opencode /home/agent/.config/opencode
+COPY --chown=agent:agent config/opencode-v2/plugins/agent-notify.js /home/agent/.config/opencode/plugins/agent-notify.js
 COPY --chown=agent:agent --chmod=0644 config/tmux.conf /home/agent/.tmux.conf
 COPY --chown=agent:agent config/nvim /home/agent/.config/nvim
 RUN su -s /bin/bash agent -c 'nvim --headless -c "Lazy! restore" -c "TSInstallSync! bash python json yaml javascript typescript" -c "qa"' 2>/dev/null || true

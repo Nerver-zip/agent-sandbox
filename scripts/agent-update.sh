@@ -15,7 +15,7 @@ Targets:
   all        Update codex, claude, opencode, and agy (default)
   codex      Update @openai/codex via npm
   claude     Update @anthropic-ai/claude-code via npm (or native claude update)
-  opencode   Update opencode-ai via npm
+  opencode   Update @opencode/cli via npm
   agy        Update Antigravity CLI via agy update
   npm        Run npm update --global for user-installed npm globals
 
@@ -124,7 +124,7 @@ check_target() {
       ;;
     opencode)
       current=$(get_version opencode)
-      latest=$(npm view opencode-ai version 2>/dev/null || printf 'unavailable')
+      latest=$(npm view @opencode/cli version 2>/dev/null || printf 'unavailable')
       printf '%-10s installed: %-30s latest: %s\n' opencode "$current" "$latest"
       ;;
     agy)
@@ -156,7 +156,7 @@ update_target() {
         claude update
       else
         ensure_writable_npm_prefix
-        npm install --global --no-audit --no-fund @anthropic-ai/claude-code@latest
+        npm install --global --no-audit --no-fund --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code@latest
       fi
       after=$(get_version claude)
       echo "    claude: $before -> $after"
@@ -165,7 +165,7 @@ update_target() {
       ensure_writable_npm_prefix
       before=$(get_version opencode)
       echo "==> Updating opencode ($before)..."
-      npm install --global --no-audit --no-fund opencode-ai@latest
+      npm install --global --no-audit --no-fund --allow-scripts=@opencode/cli @opencode/cli@latest
       after=$(get_version opencode)
       echo "    opencode: $before -> $after"
       ;;

@@ -79,7 +79,7 @@ services:
       options: {max-size: "10m", max-file: "3"}
 
   dind:
-    image: docker:27-dind
+    image: docker:dind
     hostname: dind
     restart: "no"
     privileged: true

@@ -964,6 +964,9 @@ class ColabStaticContractTests(unittest.TestCase):
             "bootstrap-version",
             "apt-get",
             "npm install --global",
+            '--allow-scripts="$package"',
+            "install_npm_tool '@opencode/cli'",
+            "config/opencode-v2/plugins/agent-notify.js",
             "config/agent.zshrc",
             "sha256sum -c",
             "--force",
@@ -983,7 +986,7 @@ class ColabStaticContractTests(unittest.TestCase):
         common = (ROOT / "scripts" / "colab" / "_common.sh").read_text()
         setup = (ROOT / "scripts" / "colab" / "setup.sh").read_text()
         self.assertIn("check gitleaks gitleaks version", status)
-        self.assertIn("COLAB_GITLEAKS_VERSION:=8.30.1", common)
+        self.assertIn("COLAB_GITLEAKS_VERSION:=latest", common)
         self.assertIn("COLAB_GITLEAKS_VERSION", setup)
 
     def test_colab_test_runner_excludes_local_state_and_uses_one_connection(self):

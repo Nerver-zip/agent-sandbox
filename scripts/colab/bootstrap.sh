@@ -60,7 +60,7 @@ fi
 : "${CLAUDE_VERSION:=latest}"
 : "${OPENCODE_VERSION:=latest}"
 : "${AGY_INSTALL:=1}"
-: "${GITLEAKS_VERSION:=8.30.1}"
+: "${GITLEAKS_VERSION:=latest}"
 
 AGENT_PREFIX_BASE=/opt/agent-sandbox/agents
 CORE_PACKAGES=(
@@ -69,7 +69,7 @@ CORE_PACKAGES=(
   pipx build-essential pkg-config make cmake dnsutils netcat-openbsd procps sudo
   zsh-autosuggestions zsh-syntax-highlighting
 )
-OPTIONAL_APT_PACKAGES=(gh eza kitty-terminfo)
+OPTIONAL_APT_PACKAGES=(gh kitty-terminfo)
 # Neovim is deliberately not an apt package: the shared configuration requires
 # a current upstream build, and apt's 0.9.x plus its runtime would be dead weight.
 
@@ -94,10 +94,6 @@ wait_for_command() {
   return 1
 }
 
-package_installed() {
-  dpkg-query -W -f='${db:Status-Abbrev}' "$1" 2>/dev/null | grep -q '^ii'
-}
-
 install_configuration() {
   printf '[bootstrap] installing shared Agent Sandbox configuration\n'
   install -m 0644 "$PAYLOAD_DIR/config/agent.zshrc" /root/.zshrc
@@ -112,6 +108,8 @@ install_configuration() {
   cp -R "$PAYLOAD_DIR/config/gemini/." /root/.gemini/
   install -d -m 0755 /root/.config/opencode
   cp -R "$PAYLOAD_DIR/config/opencode/." /root/.config/opencode/
+  install -m 0644 "$PAYLOAD_DIR/config/opencode-v2/plugins/agent-notify.js" \
+    /root/.config/opencode/plugins/agent-notify.js
   install -m 0644 "$PAYLOAD_DIR/config/tmux.conf" /root/.tmux.conf
   install -d -m 0755 /root/.config/nvim
   cp -R "$PAYLOAD_DIR/config/nvim/." /root/.config/nvim/
@@ -152,22 +150,10 @@ set_default_shell() {
 }
 
 install_apt_task() {
-  local missing=()
-  local optional_missing=()
-  local package
-  for package in "${CORE_PACKAGES[@]}"; do
-    package_installed "$package" || missing+=("$package")
-  done
-  for package in "${OPTIONAL_APT_PACKAGES[@]}"; do
-    package_installed "$package" || optional_missing+=("$package")
-  done
-  if [[ ${#missing[@]} -eq 0 && ${#optional_missing[@]} -eq 0 ]]; then
-    printf '[bootstrap] all apt packages are already installed; skipping apt\n'
-    return 0
-  fi
-  printf '[bootstrap] refreshing apt metadata and installing %s required and %s optional package(s)\n' \
-    "${#missing[@]}" "${#optional_missing[@]}"
   local apt_updated=0
+  local package
+  printf '[bootstrap] refreshing apt metadata and updating %s required and %s optional package(s)\n' \
+    "${#CORE_PACKAGES[@]}" "${#OPTIONAL_APT_PACKAGES[@]}"
   for attempt in 1 2 3; do
     if apt_get update; then
       apt_updated=1
@@ -179,35 +165,31 @@ install_apt_task() {
     fi
   done
   [[ $apt_updated -eq 1 ]] || { printf 'ERROR: apt-get update failed.\n' >&2; return 1; }
-  if [[ ${#missing[@]} -gt 0 ]]; then
-    if ! apt_get install -y --no-install-recommends "${missing[@]}"; then
-      printf '[bootstrap] batch install failed; retrying packages individually\n' >&2
-      for package in "${missing[@]}"; do
-        apt_get install -y --no-install-recommends "$package" \
-          || printf '[bootstrap] warning: package %s unavailable\n' "$package" >&2
-      done
-    fi
+  if ! apt_get install -y --no-install-recommends "${CORE_PACKAGES[@]}"; then
+    printf '[bootstrap] batch install failed; retrying packages individually\n' >&2
+    for package in "${CORE_PACKAGES[@]}"; do
+      apt_get install -y --no-install-recommends "$package" \
+        || printf '[bootstrap] warning: package %s unavailable\n' "$package" >&2
+    done
   fi
-  for package in "${optional_missing[@]}"; do
+  for package in "${OPTIONAL_APT_PACKAGES[@]}"; do
     apt_get install -y --no-install-recommends "$package" \
       || printf '[bootstrap] warning: optional package %s unavailable from apt\n' "$package" >&2
   done
 }
 
 install_node_task() {
-  node_is_current() {
-    command -v node >/dev/null 2>&1 || return 1
-    local major
-    major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || printf 0)
-    [[ $major =~ ^[0-9]+$ ]] || return 1
-    [[ $major -ge 20 ]]
-  }
-  if node_is_current; then
-    printf '[bootstrap] Node.js is already current: %s\n' "$(node --version)"
+  local latest_release node_base current_version
+  latest_release=$(curl -fsSL --retry 3 https://nodejs.org/dist/index.json \
+    | python3 -c 'import json,re,sys; print(next(x["version"] for x in json.load(sys.stdin) if re.fullmatch(r"v\d+\.\d+\.\d+", x.get("version", ""))))') \
+    || { printf 'ERROR: could not resolve the latest stable Node.js release.\n' >&2; return 1; }
+  node_base="https://nodejs.org/dist/$latest_release"
+  current_version=$(node --version 2>/dev/null || true)
+  if [[ $FORCE -eq 0 && $current_version == "$latest_release" ]]; then
+    printf '[bootstrap] Node.js is already current: %s\n' "$current_version"
     return 0
   fi
-  printf '[bootstrap] installing Node.js 22 LTS\n'
-  local node_base=https://nodejs.org/dist/latest-v22.x
+  printf '[bootstrap] installing latest stable Node.js (%s)\n' "$latest_release"
   local node_sums node_tarball node_hash node_root binary
   node_sums=$(curl -fsSL --retry 3 "$node_base/SHASUMS256.txt") \
     || { printf 'ERROR: could not fetch Node checksums.\n' >&2; return 1; }
@@ -229,7 +211,8 @@ install_node_task() {
   done
   hash -r
   rm -f "/tmp/$node_tarball"
-  node_is_current || { printf 'ERROR: Node.js 20+ is required but installation failed.\n' >&2; return 1; }
+  [[ $(node --version 2>/dev/null || true) == "$latest_release" ]] \
+    || { printf 'ERROR: Node.js installation did not select %s.\n' "$latest_release" >&2; return 1; }
 }
 
 configure_npm() {
@@ -239,6 +222,7 @@ configure_npm() {
   chmod 0600 /root/.npmrc 2>/dev/null || true
   mkdir -p /usr/local/lib/node_modules /usr/local/bin
   export NPM_CONFIG_PREFIX=/usr/local
+  npm install --global --no-audit --no-fund npm@latest && npm --version
 }
 
 install_npm_tool() {
@@ -248,17 +232,16 @@ install_npm_tool() {
   local name=$4
   local prefix="$AGENT_PREFIX_BASE/$name"
   local installed=
-  if [[ $FORCE -eq 0 ]] && command -v "$binary" >/dev/null 2>&1 && "$binary" --version >/dev/null 2>&1; then
-    printf '[bootstrap] %s already installed: %s\n' "$binary" "$("$binary" --version 2>/dev/null | head -n 1)"
-    return 0
-  fi
   printf '[bootstrap] installing %s@%s in %s\n' "$package" "$version" "$prefix"
   mkdir -p "$prefix"
   # Separate prefixes let the three global installers run concurrently without
   # racing on /usr/local/lib/node_modules. The binaries are linked into PATH.
-  npm install --global --no-audit --no-fund --prefix "$prefix" "$package@$version" || return 1
+  npm install --global --no-audit --no-fund --allow-scripts="$package" --prefix "$prefix" "$package@$version" || return 1
   [[ -x "$prefix/bin/$binary" ]] || { printf 'ERROR: npm did not install %s.\n' "$binary" >&2; return 1; }
   ln -sfn "$prefix/bin/$binary" "/usr/local/bin/$binary"
+  if [[ $name == opencode-v2 ]]; then
+    rm -rf "$AGENT_PREFIX_BASE/opencode"
+  fi
   hash -r 2>/dev/null || true
   command -v "$binary" >/dev/null 2>&1 || { printf 'ERROR: %s is not on PATH.\n' "$binary" >&2; return 1; }
   installed=$("$binary" --version 2>/dev/null | head -n 1 || true)
@@ -267,11 +250,11 @@ install_npm_tool() {
 }
 
 install_npm_tools_task() {
-  configure_npm
+  configure_npm || return 1
   local pids=() names=() rc=0
   install_npm_tool '@openai/codex' codex "$CODEX_VERSION" codex & pids+=("$!"); names+=(codex)
   install_npm_tool '@anthropic-ai/claude-code' claude "$CLAUDE_VERSION" claude & pids+=("$!"); names+=(claude)
-  install_npm_tool 'opencode-ai' opencode "$OPENCODE_VERSION" opencode & pids+=("$!"); names+=(opencode)
+  install_npm_tool '@opencode/cli' opencode "$OPENCODE_VERSION" opencode-v2 & pids+=("$!"); names+=(opencode)
   local i
   for i in "${!pids[@]}"; do
     wait "${pids[$i]}" || { printf '[bootstrap] warning: %s installation failed\n' "${names[$i]}" >&2; rc=1; }
@@ -280,9 +263,6 @@ install_npm_tools_task() {
 }
 
 install_starship_task() {
-  if command -v starship >/dev/null 2>&1 && starship --version >/dev/null 2>&1; then
-    return 0
-  fi
   printf '[bootstrap] installing starship\n'
   local tmp
   tmp=$(mktemp -d)
@@ -298,9 +278,6 @@ install_starship_task() {
 }
 
 install_eza_task() {
-  if command -v eza >/dev/null 2>&1; then
-    return 0
-  fi
   printf '[bootstrap] installing eza\n'
   local tmp
   tmp=$(mktemp -d)
@@ -314,9 +291,6 @@ install_eza_task() {
 }
 
 download_fastfetch_task() {
-  if command -v fastfetch >/dev/null 2>&1; then
-    return 0
-  fi
   printf '[bootstrap] downloading fastfetch\n'
   fetch https://github.com/fastfetch-cli/fastfetch/releases/latest/download/fastfetch-linux-amd64.deb /tmp/fastfetch.deb \
     || { printf '[bootstrap] warning: fastfetch download failed\n' >&2; return 0; }
@@ -330,21 +304,6 @@ install_fastfetch_deb() {
 }
 
 install_nvim_task() {
-  local needs_nvim=0
-  if ! command -v nvim >/dev/null 2>&1; then
-    needs_nvim=1
-  else
-    local nvim_line nvim_minor
-    nvim_line=$(nvim --version 2>/dev/null | sed -n '1p')
-    nvim_minor=$(printf '%s\n' "$nvim_line" | sed -n 's/.*v0\.\([0-9][0-9]*\).*/\1/p')
-    if [[ -z $nvim_minor || $nvim_minor -lt 10 ]]; then
-      needs_nvim=1
-    fi
-  fi
-  if [[ $needs_nvim -eq 0 ]]; then
-    printf '[bootstrap] Neovim is already current: %s\n' "$(nvim --version | head -n 1)"
-    return 0
-  fi
   printf '[bootstrap] installing current neovim\n'
   local tmp
   tmp=$(mktemp -d)
@@ -367,21 +326,37 @@ install_omz_task() {
     rm -rf /opt/oh-my-zsh
     git clone --depth 1 https://github.com/ohmyzsh/ohmyzsh.git /opt/oh-my-zsh \
       || { printf 'ERROR: Oh My Zsh clone failed.\n' >&2; return 1; }
+  else
+    printf '[bootstrap] updating Oh My Zsh\n'
+    git -C /opt/oh-my-zsh pull --ff-only \
+      || printf '[bootstrap] warning: Oh My Zsh update failed; keeping the installed checkout\n' >&2
   fi
   chmod -R a+rX /opt/oh-my-zsh
 }
 
 install_agy_task() {
-  if [[ $AGY_INSTALL != 1 ]] || command -v agy >/dev/null 2>&1; then
+  if [[ $AGY_INSTALL != 1 ]]; then
     return 0
   fi
   printf '[bootstrap] installing Antigravity CLI\n'
   local tmp
   tmp=$(mktemp -d)
+  if [[ -f /root/.local/bin/agy ]]; then
+    cp -p /root/.local/bin/agy "$tmp/agy.previous"
+    rm -f /root/.local/bin/agy
+  fi
   if fetch https://antigravity.google/cli/install.sh "$tmp/install.sh"; then
-    bash "$tmp/install.sh" || printf '[bootstrap] warning: Antigravity installer failed\n' >&2
+    if ! bash "$tmp/install.sh" || [[ ! -x /root/.local/bin/agy ]]; then
+      printf '[bootstrap] warning: Antigravity installer failed\n' >&2
+      if [[ -f $tmp/agy.previous ]]; then
+        install -m 0755 "$tmp/agy.previous" /root/.local/bin/agy
+      fi
+    fi
   else
     printf '[bootstrap] warning: Antigravity installer download failed\n' >&2
+    if [[ -f $tmp/agy.previous ]]; then
+      install -m 0755 "$tmp/agy.previous" /root/.local/bin/agy
+    fi
   fi
   rm -rf "$tmp"
   if [[ -x /root/.local/bin/agy ]]; then
@@ -389,21 +364,26 @@ install_agy_task() {
   fi
 }
 
-gh_fallback_task() {
-  if command -v gh >/dev/null 2>&1; then
-    return 0
-  fi
+install_gh_task() {
   local gh_deb_url
   gh_deb_url=$(curl -fsSL --retry 3 https://api.github.com/repos/cli/cli/releases/latest 2>/dev/null \
     | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(a["browser_download_url"] for a in d["assets"] if a["name"].endswith("linux_amd64.deb")))' 2>/dev/null || true)
-  if [[ -n $gh_deb_url ]]; then
-    fetch "$gh_deb_url" /tmp/gh.deb && apt_get install -y /tmp/gh.deb || true
-    rm -f /tmp/gh.deb
+  if [[ -z $gh_deb_url ]] || ! fetch "$gh_deb_url" /tmp/gh.deb || ! apt_get install -y /tmp/gh.deb; then
+    echo 'Warning: failed to install the latest GitHub CLI release. Check gh --version for the available version.' >&2
   fi
+  rm -f /tmp/gh.deb
 }
 
 install_gitleaks_task() {
-  local version=${GITLEAKS_VERSION#v}
+  local tag version
+  if [[ $GITLEAKS_VERSION == latest ]]; then
+    tag=$(curl -fsSL --retry 3 https://api.github.com/repos/gitleaks/gitleaks/releases/latest \
+      | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])') \
+      || { printf '[bootstrap] ERROR: could not resolve the latest gitleaks release\n' >&2; return 1; }
+  else
+    tag="v${GITLEAKS_VERSION#v}"
+  fi
+  version=${tag#v}
   if command -v gitleaks >/dev/null 2>&1; then
     local current
     current=$(gitleaks version 2>/dev/null | head -n 1 || true)
@@ -414,9 +394,8 @@ install_gitleaks_task() {
   fi
 
   printf '[bootstrap] installing gitleaks %s\n' "$version"
-  local tmp tag asset checksums
+  local tmp asset checksums
   tmp=$(mktemp -d)
-  tag="v$version"
   asset="gitleaks_${version}_linux_x64.tar.gz"
   checksums="gitleaks_${version}_checksums.txt"
   if ! fetch "https://github.com/gitleaks/gitleaks/releases/download/$tag/$asset" "$tmp/$asset" \
@@ -546,7 +525,7 @@ install_configuration
 milestone config
 
 # Start every independent source at once. apt is the only task that holds the
-# dpkg lock; fastfetch and the gh fallback install after apt has completed.
+# dpkg lock; fastfetch and GitHub CLI install after apt has completed.
 start_task apt install_apt_task
 start_task node install_node_task
 start_task nvim install_nvim_task
@@ -571,7 +550,7 @@ if ! command -v fd >/dev/null 2>&1 && command -v fdfind >/dev/null 2>&1; then
   ln -sfn "$(command -v fdfind)" /usr/local/bin/fd
 fi
 install_fastfetch_deb
-gh_fallback_task
+install_gh_task
 install_eza_task
 
 wait_task npm || { printf 'ERROR: agent CLI installation failed.\n' >&2; exit 1; }

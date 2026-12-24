@@ -24,7 +24,7 @@ ssh-keygen -lf persistent/ssh/ssh_host_ed25519_key.pub  # run on the host
 ssh -p 2222 agent@your-tailscale-host                     # run on the client
 ```
 
-Compare the fingerprint before accepting the host key. `.env` controls `AGENT_SSH_PORT`, workspace and DinD resource limits, and `CODEX_VERSION`, `CLAUDE_VERSION`, and `OPENCODE_VERSION`. See [.env.example](../.env.example) for defaults. The image uses the `opencode-ai` package; version choices are build inputs, and changing them requires a rebuild. Antigravity is installed by its upstream installer.
+Compare the fingerprint before accepting the host key. `.env` controls `AGENT_SSH_PORT`, workspace and DinD resource limits, and `CODEX_VERSION`, `CLAUDE_VERSION`, and `OPENCODE_VERSION`. See [.env.example](../.env.example) for defaults. The image uses the `@opencode/cli` package; version choices are build inputs, and changing them requires a rebuild. Antigravity is installed by its upstream installer.
 
 ## Using the workspace
 
@@ -40,6 +40,10 @@ opencode auth login
 The workspace is `~/workspace`. The image also includes Git, GitHub CLI, tmux, Neovim, Node.js, Python, and build tools. Session-installed packages and workspace files are disposable. The agent account has no sudo access.
 
 The image includes a configured Neovim, Zsh and Starship environment. In Neovim, `<C-n>` toggles the file tree, `<leader>ff` finds files, and `<leader>fw` searches text. The image also includes Telescope, Treesitter, Lualine, and Gitsigns. `agent-notify` sends end-of-turn notifications for the four agents over SSH using OSC 99 by default and rings the terminal bell. Set `AGENT_NOTIFY_OSC` to `777`, `9`, or `off` for other client terminals; client-side tmux may need `set -g allow-passthrough on`.
+
+### Updating tools
+
+Creating a workspace or running `./scripts/up.sh --rebuild` pulls the current DinD and Debian images and rebuilds without cached layers. Debian packages follow Trixie. Node.js and Docker CLI use their official current images. On amd64, Neovim, Starship, Eza and Fastfetch come from upstream releases. GitHub CLI comes from the latest stable upstream release with checksum verification and a check for `gh pr comment --attach`. Neovim plugins use the existing lockfile.
 
 ### Updating tools without rebuilding
 
@@ -57,7 +61,7 @@ Native updaters also work directly without permission errors:
 
 - **Claude Code**: `claude update` (and Claude's built-in auto-updater) or `npm install -g @anthropic-ai/claude-code@latest`
 - **Codex CLI**: `npm install -g @openai/codex@latest` — `~/.local/bin/codex` stays ahead of `~/.npm-global/bin` in `PATH` and points to `/usr/local/bin/codex`, so the Codex auth-persistence wrapper (`~/.codex-auth`) continues to wrap the updated binary automatically
-- **OpenCode**: `opencode upgrade` or `npm install -g opencode-ai@latest`
+- **OpenCode**: `agent-update opencode`
 - **Antigravity CLI**: `agy update` (stored in `~/.local/bin/agy`; `agent-update agy` also cleans up stale `agy.*.old` backups after verifying the new binary)
 - **Other global npm tools**: `npm install -g <package>` and `npm update -g`
 
